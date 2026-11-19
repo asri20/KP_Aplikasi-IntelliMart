@@ -1,3 +1,4 @@
+
 import PropTypes from 'prop-types';
 import { Navigate } from 'react-router-dom';
 
@@ -5,23 +6,60 @@ import { useAuth } from '@features/auth/hooks';
 
 /**
  * Protected Route Component
- * Redirects to login if user is not authenticated
+ * Protects routes based on authentication and user role.
  *
- * @param {Object} props - Component props
- * @param {React.ReactNode} props.children - Child components
- * @param {string} [props.redirectTo='/login'] - Redirect path
+ * @param {Object} props
+ * @param {React.ReactNode} props.children
+ * @param {string} [props.redirectTo='/login']
+ * @param {string[]} [props.allowedRoles=[]]
  */
-function ProtectedRoute({ children, redirectTo = '/login' }) {
-  const { isAuthenticated, isLoading } = useAuth();
+function ProtectedRoute({
+  children,
+  redirectTo = '/login',
+  allowedRoles = [],
+}) {
+  const { isAuthenticated, isLoading, user } = useAuth();
 
-  // Show nothing while checking auth (or you can show a loading spinner)
+  // Tunggu proses pengecekan autentikasi
   if (isLoading) {
     return null;
   }
 
-  // Redirect to login if not authenticated
+  // Jika belum login, arahkan ke halaman login
   if (!isAuthenticated) {
     return <Navigate to={redirectTo} replace />;
+  }
+
+  // Ambil role user dari data autentikasi
+  const role = (
+    user?.role ||
+    user?.role_name ||
+    ''
+  )
+    .toString()
+    .trim()
+    .toLowerCase();
+
+  // Periksa apakah role user diizinkan mengakses halaman
+  if (
+    allowedRoles.length > 0 &&
+    !allowedRoles.some(
+      (allowedRole) =>
+        allowedRole.toLowerCase() === role
+    )
+  ) {
+    // Manager diarahkan ke dashboard Manager
+    if (role === 'manager') {
+      return <Navigate to="/manager/dashboard" replace />;
+    }
+
+    // Owner diarahkan ke dashboard Owner
+    if (role === 'owner') {
+      return <Navigate to="/dashboard" replace />;
+    }
+
+    // Role lainnya diarahkan ke login
+    return <Navigate to="/login" replace />;
   }
 
   return children;
@@ -30,6 +68,7 @@ function ProtectedRoute({ children, redirectTo = '/login' }) {
 ProtectedRoute.propTypes = {
   children: PropTypes.node.isRequired,
   redirectTo: PropTypes.string,
+  allowedRoles: PropTypes.arrayOf(PropTypes.string),
 };
 
 export default ProtectedRoute;

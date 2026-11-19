@@ -282,6 +282,21 @@ async function getManagersByOwnerId(ownerId) {
 
   return rows;
 }
+/**
+ * Mengambil toko yang ditugaskan kepada Manager.
+ * Satu Manager hanya boleh memiliki satu toko.
+ */
+async function findStoreByManagerId(managerId) {
+  const [rows] = await db.query(
+    `SELECT id AS store_id, store_name
+     FROM tm_store
+     WHERE manager_id = ?
+     LIMIT 1`,
+    [managerId]
+  );
+
+  return rows[0] || null;
+}
 
 module.exports = {
   findRoleByName,
@@ -294,5 +309,6 @@ module.exports = {
   getAllUsers,
   updateStatus,
   getPermissionsByRoleId,
-  getManagersByOwnerId
+  getManagersByOwnerId,
+  findStoreByManagerId
 };

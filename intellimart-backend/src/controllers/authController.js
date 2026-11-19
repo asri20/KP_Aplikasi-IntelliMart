@@ -1,10 +1,12 @@
+
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const userModel = require("../models/userModel");
 const sessionModel = require("../models/sessionModel");
 const { logActivity } = require("../helpers/loggerHelper");
 
-const JWT_SECRET = process.env.JWT_SECRET || "secret_key_intellimart_super_aman";
+const JWT_SECRET =
+  process.env.JWT_SECRET || "secret_key_intellimart_super_aman";
 
 async function register(req, res) {
   try {
@@ -69,10 +71,13 @@ async function register(req, res) {
     });
   } catch (error) {
     console.error("Register error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Terjadi kesalahan server saat registrasi",
-      ...(process.env.NODE_ENV === "development" ? { detail: error.message } : {})
+      ...(process.env.NODE_ENV === "development"
+        ? { detail: error.message }
+        : {})
     });
   }
 }
@@ -114,28 +119,58 @@ async function login(req, res) {
     }
 
     const role = await userModel.findRoleByName(
-      user.role_id === 1 ? "Owner" :
-      user.role_id === 2 ? "Manager" :
-      user.role_id === 3 ? "Cashier" : "Customer"
+      Number(user.role_id) === 1
+        ? "Owner"
+        : Number(user.role_id) === 2
+          ? "Manager"
+          : Number(user.role_id) === 3
+            ? "Cashier"
+            : "Customer"
     );
 
-    const roleName = role?.role_name || (
-      Number(user.role_id) === 1 ? "Owner" :
-      Number(user.role_id) === 2 ? "Manager" :
-      Number(user.role_id) === 3 ? "Cashier" : "Customer"
-    );
+    const roleName =
+      role?.role_name ||
+      (Number(user.role_id) === 1
+        ? "Owner"
+        : Number(user.role_id) === 2
+          ? "Manager"
+          : Number(user.role_id) === 3
+            ? "Cashier"
+            : "Customer");
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role_id: user.role_id,
-        role_name: roleName
-      },
-      JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    // Ambil toko yang ditugaskan kepada Manager.
+    let managerStore = null;
+
+    if (String(roleName).toLowerCase() === "manager") {
+      managerStore = await userModel.findStoreByManagerId(user.id);
+
+      // Manager wajib memiliki toko yang ditugaskan.
+      if (!managerStore) {
+        return res.status(403).json({
+          success: false,
+          message: "Akun Manager belum ditugaskan ke toko."
+        });
+      }
+    }
+
+    // Data dasar untuk JWT.
+    const tokenPayload = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role_id: user.role_id,
+      role_name: roleName
+    };
+
+    // Tambahkan informasi toko khusus Manager.
+    if (managerStore) {
+      tokenPayload.store_id = managerStore.store_id;
+      tokenPayload.store_name = managerStore.store_name;
+    }
+
+    const token = jwt.sign(tokenPayload, JWT_SECRET, {
+      expiresIn: "1d"
+    });
 
     await sessionModel.createSession(
       user.id,
@@ -150,25 +185,36 @@ async function login(req, res) {
       user.id
     );
 
+    // Data user yang dikirim ke frontend.
+    const userResponse = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone || null,
+      role_id: user.role_id,
+      role_name: roleName
+    };
+
+    if (managerStore) {
+      userResponse.store_id = managerStore.store_id;
+      userResponse.store_name = managerStore.store_name;
+    }
+
     return res.status(200).json({
       success: true,
       message: "Login berhasil",
       token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone || null,
-        role_id: user.role_id,
-        role_name: roleName
-      }
+      user: userResponse
     });
   } catch (error) {
     console.error("Login error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Terjadi kesalahan server saat login",
-      ...(process.env.NODE_ENV === "development" ? { detail: error.message } : {})
+      ...(process.env.NODE_ENV === "development"
+        ? { detail: error.message }
+        : {})
     });
   }
 }
@@ -195,6 +241,7 @@ async function logout(req, res) {
     });
   } catch (error) {
     console.error("Logout error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Terjadi kesalahan server saat logout"

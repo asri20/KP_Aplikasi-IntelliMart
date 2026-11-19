@@ -1,3 +1,4 @@
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -18,6 +19,7 @@ const useAuthStore = create(
       isLoading: false,
 
       // Actions
+
       /**
        * Set authenticated user
        * @param {Object} data - Auth data
@@ -39,7 +41,12 @@ const useAuthStore = create(
        * @param {Object} userData - Updated user data
        */
       updateUser: (userData) => {
-        set({ user: { ...get().user, ...userData } });
+        set({
+          user: {
+            ...get().user,
+            ...userData,
+          },
+        });
       },
 
       /**
@@ -60,7 +67,7 @@ const useAuthStore = create(
           refreshToken: null,
           isAuthenticated: false,
         });
-        // Clear from localStorage
+
         localStorage.removeItem(AUTH_STORAGE_KEYS.TOKEN);
         localStorage.removeItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
         localStorage.removeItem(AUTH_STORAGE_KEYS.USER);
@@ -92,16 +99,28 @@ const useAuthStore = create(
        * @returns {boolean}
        */
       hasRole: (role) => {
-  const currentUser = get().user;
+        const currentUser = get().user;
 
-  return (
-    currentUser?.role === role ||
-    currentUser?.role_name === role
-  );
-},
+        const userRole = (
+          currentUser?.role ||
+          currentUser?.role_name ||
+          ''
+        )
+          .toString()
+          .trim()
+          .toLowerCase();
+
+        const targetRole = role
+          .toString()
+          .trim()
+          .toLowerCase();
+
+        return userRole === targetRole;
+      },
     }),
     {
       name: 'auth-storage',
+
       // Only persist specific fields
       partialize: (state) => ({
         user: state.user,
