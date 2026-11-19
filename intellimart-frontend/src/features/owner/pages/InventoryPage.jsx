@@ -7,6 +7,8 @@ import {
   getInventoryMovements,
   createInventoryMovement,
 } from '../services/inventoryService';
+import { axiosClient } from '@shared/lib/api/axiosClient';
+import { ENDPOINTS } from '@shared/lib/api/endpoints';
 import useAuthStore from '@core/auth/authStore';
 
 const tabs = [
@@ -27,7 +29,6 @@ const formatDate = (value) => {
   return date.toLocaleString('id-ID', {
     day: '2-digit',
     month: 'short',
-    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -82,23 +83,17 @@ const mapMovement = (movement, products) => {
 
   return {
     id: movement.id,
-    storeId: movement.store_id,
-    storeName: movement.store_name || '-',
     type: incoming ? 'Masuk' : 'Keluar',
-    movementType: String(movement.movement_type || '').toUpperCase(),
+    movementType: movement.movement_type,
     variantId: movement.variant_id,
-    product: product?.name || movement.product_name || movement.variant_name || 'Produk',
-    variantName: movement.variant_name || product?.variantName || '-',
-    sku: movement.sku || product?.sku || '-',
-    category: product?.category || 'Umum',
+    product:
+      movement.product_name ||
+      movement.variant_name ||
+      product?.name ||
+      'Produk',
     qty: Number(movement.qty || 0),
-    referenceType: movement.reference_type || '-',
-    referenceId: movement.reference_id ?? '-',
-    supplierId: movement.supplier_id ?? null,
-    createdBy: movement.created_by_name || '-',
-    createdAt: movement.created_at || null,
     date: formatDate(movement.created_at),
-    note: movement.note || '-',
+    note: movement.note || '',
   };
 };
 
@@ -195,12 +190,8 @@ const InventoryPage = () => {
     loadInventory(selectedStoreId);
   }, [selectedStoreId]);
 
-  // Inventory hanya menampilkan varian yang sudah terdaftar pada toko terpilih.
-  // Keberadaan baris stockRows menandakan produk sudah ditambahkan ke toko.
   const products = useMemo(() => {
-    return variants
-      .map((variant) => mapProduct(variant, stockRows))
-      .filter((product) => product.stockRowExists);
+    return variants.map((variant) => mapProduct(variant, stockRows));
   }, [variants, stockRows]);
 
   const movements = useMemo(() => {
@@ -256,31 +247,6 @@ const InventoryPage = () => {
     });
   }, [products, movements, search, category, activeTab]);
 
-  const filteredMovements = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return movements.filter((movement) => {
-      const matchesSearch =
-        movement.product.toLowerCase().includes(query) ||
-        movement.variantName.toLowerCase().includes(query) ||
-        movement.sku.toLowerCase().includes(query) ||
-        movement.movementType.toLowerCase().includes(query) ||
-        movement.referenceType.toLowerCase().includes(query) ||
-        movement.createdBy.toLowerCase().includes(query) ||
-        movement.note.toLowerCase().includes(query);
-
-      const matchesCategory =
-        category === 'Semua Kategori' || movement.category === category;
-
-      const matchesMovementTab =
-        activeTab === 'Riwayat Pergerakan' ||
-        (activeTab === 'Stok Masuk' && movement.type === 'Masuk') ||
-        (activeTab === 'Stok Keluar' && movement.type === 'Keluar');
-
-      return matchesSearch && matchesCategory && matchesMovementTab;
-    });
-  }, [movements, search, category, activeTab]);
-
   const categories = useMemo(
     () => [
       'Semua Kategori',
@@ -296,7 +262,7 @@ const InventoryPage = () => {
     }
 
     if (products.length === 0) {
-      setNotice('Belum ada produk yang ditambahkan ke toko ini. Tambahkan produk melalui menu Toko Saya terlebih dahulu.');
+      setNotice('Belum ada varian produk yang tersedia.');
       return;
     }
 
@@ -349,9 +315,13 @@ const InventoryPage = () => {
     setNotice('');
 
     try {
-      // Produk harus sudah terdaftar di toko; Inventory tidak membuat baris stok baru.
+      // Baris stok harus ada sebelum movement dapat dibuat.
       if (!product.stockRowExists) {
-        throw new Error('Produk belum ditambahkan ke toko ini. Tambahkan produk melalui menu Toko Saya terlebih dahulu.');
+        await axiosClient.post(ENDPOINTS.STOCK.CREATE, {
+          store_id: Number(selectedStoreId),
+          variant_id: Number(product.variantId),
+          base_price: product.basePrice,
+        });
       }
 
       await createInventoryMovement({
@@ -574,113 +544,124 @@ const InventoryPage = () => {
               )}
 
               <div className="overflow-x-auto">
-                {activeTab === 'Riwayat Pergerakan' ? (
-                  <table className="w-full min-w-[1050px] text-left text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                        <th className="rounded-l-lg px-4 py-4 font-semibold">No</th>
-                        <th className="px-4 py-4 font-semibold">Tanggal</th>
-                        <th className="px-4 py-4 font-semibold">Produk / Varian</th>
-                        <th className="px-4 py-4 font-semibold">SKU</th>
-                        <th className="px-4 py-4 font-semibold">Jenis</th>
-                        <th className="px-4 py-4 font-semibold">Jumlah</th>
-                        <th className="px-4 py-4 font-semibold">Referensi</th>
-                        <th className="px-4 py-4 font-semibold">Dicatat Oleh</th>
-                        <th className="rounded-r-lg px-4 py-4 font-semibold">Catatan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredMovements.map((movement, index) => (
-                        <tr key={movement.id ?? `${movement.variantId}-${index}`} className="transition hover:bg-orange-50/40">
-                          <td className="px-4 py-4 text-slate-400">{index + 1}</td>
-                          <td className="whitespace-nowrap px-4 py-4 text-slate-600">{movement.date}</td>
-                          <td className="px-4 py-4">
-                            <p className="font-semibold text-slate-800">{movement.product}</p>
-                            {movement.variantName !== '-' && (
-                              <p className="mt-1 text-xs text-slate-400">{movement.variantName}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-4 text-slate-500">{movement.sku}</td>
-                          <td className="px-4 py-4">
-                            <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${movement.type === 'Masuk' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                              {movement.movementType || movement.type}
-                            </span>
-                          </td>
-                          <td className={`px-4 py-4 font-bold ${movement.type === 'Masuk' ? 'text-green-600' : 'text-red-600'}`}>
-                            {movement.type === 'Masuk' ? '+' : '-'}{movement.qty.toLocaleString('id-ID')}
-                          </td>
-                          <td className="px-4 py-4 text-slate-600">
-                            <span className="font-medium">{movement.referenceType}</span>
-                            {movement.referenceId !== '-' && <span className="block text-xs text-slate-400">ID: {movement.referenceId}</span>}
-                          </td>
-                          <td className="px-4 py-4 text-slate-600">{movement.createdBy}</td>
-                          <td className="max-w-[220px] whitespace-normal px-4 py-4 text-slate-500">{movement.note}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <table className="w-full min-w-[720px] text-left text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                        <th className="rounded-l-lg px-4 py-4 font-semibold">No</th>
-                        <th className="px-4 py-4 font-semibold">Produk</th>
-                        <th className="px-4 py-4 font-semibold">SKU</th>
-                        <th className="px-4 py-4 font-semibold">Kategori</th>
-                        <th className="px-4 py-4 font-semibold">Stok</th>
-                        <th className="px-4 py-4 font-semibold">Status</th>
-                        <th className="rounded-r-lg px-4 py-4 font-semibold">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredProducts.map((product, index) => (
-                        <tr key={product.variantId} className="transition hover:bg-orange-50/40">
-                          <td className="px-4 py-4 text-slate-400">{index + 1}</td>
-                          <td className="px-4 py-4">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-lg">🛒</div>
-                              <div>
-                                <p className="font-semibold text-slate-800">{product.name}</p>
-                                {product.variantName && product.variantName !== product.name && (
-                                  <p className="mt-1 text-xs text-slate-400">{product.variantName}</p>
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                      <th className="rounded-l-lg px-4 py-4 font-semibold">No</th>
+                      <th className="px-4 py-4 font-semibold">Produk</th>
+                      <th className="px-4 py-4 font-semibold">SKU</th>
+                      <th className="px-4 py-4 font-semibold">Kategori</th>
+                      <th className="px-4 py-4 font-semibold">Stok</th>
+                      <th className="px-4 py-4 font-semibold">Status</th>
+                      <th className="rounded-r-lg px-4 py-4 font-semibold">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredProducts.map((product, index) => (
+                      <tr
+                        key={product.variantId}
+                        className="transition hover:bg-orange-50/40"
+                      >
+                        <td className="px-4 py-4 text-slate-400">
+                          {index + 1}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-lg">
+                              🛒
+                            </div>
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                {product.name}
+                              </p>
+                              {product.variantName &&
+                                product.variantName !== product.name && (
+                                  <p className="mt-1 text-xs text-slate-400">
+                                    {product.variantName}
+                                  </p>
                                 )}
-                                <p className="mt-1 text-xs text-slate-400">Satuan: {product.unit}</p>
-                              </div>
+                              <p className="mt-1 text-xs text-slate-400">
+                                Satuan: {product.unit}
+                              </p>
                             </div>
-                          </td>
-                          <td className="px-4 py-4 text-slate-500">{product.sku}</td>
-                          <td className="px-4 py-4">
-                            <span className="inline-block rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">{product.category}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className={`font-bold ${product.stock <= 10 ? 'text-red-600' : 'text-slate-800'}`}>{product.stock}</span>
-                            <span className="ml-1 text-xs text-slate-400">{product.unit}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${product.stock <= 10 ? 'bg-red-50 text-red-600' : product.stock <= 20 ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700'}`}>
-                              {product.stock <= 10 ? 'Stok Rendah' : product.stock <= 20 ? 'Perlu Dipantau' : 'Tersedia'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="flex gap-2">
-                              <button type="button" onClick={() => openModal('Masuk', product.variantId)} className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-50">+ Masuk</button>
-                              <button type="button" onClick={() => openModal('Keluar', product.variantId)} className="rounded-lg border border-orange-200 px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50">− Keluar</button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-slate-500">
+                          {product.sku}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className="inline-block rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+                            {product.category}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span
+                            className={`font-bold ${
+                              product.stock <= 10
+                                ? 'text-red-600'
+                                : 'text-slate-800'
+                            }`}
+                          >
+                            {product.stock}
+                          </span>
+                          <span className="ml-1 text-xs text-slate-400">
+                            {product.unit}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              product.stock <= 10
+                                ? 'bg-red-50 text-red-600'
+                                : product.stock <= 20
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-green-50 text-green-700'
+                            }`}
+                          >
+                            {product.stock <= 10
+                              ? 'Stok Rendah'
+                              : product.stock <= 20
+                                ? 'Perlu Dipantau'
+                                : 'Tersedia'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openModal('Masuk', product.variantId)
+                              }
+                              className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-50"
+                            >
+                              + Masuk
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openModal('Keluar', product.variantId)
+                              }
+                              className="rounded-lg border border-orange-200 px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50"
+                            >
+                              − Keluar
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
 
-                {!loadingInventory && (activeTab === 'Riwayat Pergerakan' ? filteredMovements.length === 0 : filteredProducts.length === 0) && (
+                {!loadingInventory && filteredProducts.length === 0 && (
                   <div className="py-12 text-center">
                     <div className="text-3xl">🔎</div>
                     <p className="mt-3 font-semibold text-slate-700">
-                      {!selectedStoreId ? 'Pilih toko terlebih dahulu' : activeTab === 'Riwayat Pergerakan' ? 'Belum ada riwayat pergerakan stok' : 'Belum ada data stok untuk ditampilkan'}
+                      {selectedStoreId
+                        ? 'Belum ada data stok untuk ditampilkan'
+                        : 'Pilih toko terlebih dahulu'}
                     </p>
                     <p className="mt-1 text-sm text-slate-500">
-                      {activeTab === 'Riwayat Pergerakan' ? 'Transaksi stok yang tercatat akan muncul di sini.' : 'Tambahkan produk melalui menu Toko Saya terlebih dahulu agar produk muncul di Inventory.'}
+                      Produk akan muncul setelah data varian tersedia di database.
                     </p>
                   </div>
                 )}
@@ -688,7 +669,7 @@ const InventoryPage = () => {
 
               <div className="mt-5 flex flex-col justify-between gap-2 border-t border-slate-100 pt-4 text-sm text-slate-500 sm:flex-row sm:items-center">
                 <span>
-                  {activeTab === 'Riwayat Pergerakan' ? `Menampilkan ${filteredMovements.length} dari ${movements.length} pergerakan` : `Menampilkan ${filteredProducts.length} dari ${products.length} produk`}
+                  Menampilkan {filteredProducts.length} dari {products.length} produk
                 </span>
                 <span className="text-xs">
                   {selectedStore

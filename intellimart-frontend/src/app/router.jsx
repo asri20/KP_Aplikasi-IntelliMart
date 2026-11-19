@@ -1,4 +1,3 @@
-
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 
 import {
@@ -7,12 +6,17 @@ import {
   ForgotPasswordPage,
   ResetPasswordPage,
 } from '@features/auth/pages';
-
 import LandingPage from '@features/landing/pages/LandingPage';
 import ManagerDashboardPage from '@features/manager/pages/ManagerDashboardPage';
+import ManagerProductsPage from '@features/manager/pages/ManagerProductsPage';
+import ManagerInventoryPage from '@features/manager/pages/ManagerInventoryPage';
+import ManagerSalesPage from '@features/manager/pages/ManagerSalesPage';
+import ManagerReportsPage from '@features/manager/pages/ManagerReportsPage';
+import ManagerStaffPage from '@features/manager/pages/ManagerStaffPage';
 
-import { ProtectedRoute, PublicRoute } from '@core/auth';
-
+import { RoleRoute, PublicRoute, ROLES } from '@core/auth';
+import CashierDashboardPage from '@features/cashier/pages/CashierDashboardPage';
+import CustomerDashboardPage from '@features/customer/pages/CustomerDashboardPage';
 import {
   DashboardPage,
   TokoSayaPage,
@@ -21,6 +25,8 @@ import {
   ManajemenManagerPage,
   StoreDetailPage,
   KategoriPage,
+  PenjualanPage,
+  LaporanPage,
 } from '@features/owner/pages';
 
 function AppRouter() {
@@ -30,7 +36,7 @@ function AppRouter() {
         {/* Public Routes */}
         <Route path="/" element={<LandingPage />} />
 
-        {/* Auth Routes */}
+        {/* Auth Routes (redirect if authenticated) */}
         <Route
           path="/login"
           element={
@@ -39,7 +45,6 @@ function AppRouter() {
             </PublicRoute>
           }
         />
-
         <Route
           path="/register"
           element={
@@ -48,7 +53,6 @@ function AppRouter() {
             </PublicRoute>
           }
         />
-
         <Route
           path="/forgot-password"
           element={
@@ -57,7 +61,6 @@ function AppRouter() {
             </PublicRoute>
           }
         />
-
         <Route
           path="/reset-password"
           element={
@@ -67,83 +70,145 @@ function AppRouter() {
           }
         />
 
-        {/* =========================
-            OWNER ROUTES
-        ========================= */}
-
+        {/* ==================== OWNER ROUTES ==================== */}
         <Route
           path="/dashboard"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <DashboardPage />
-            </ProtectedRoute>
+            </RoleRoute>
           }
         />
-
         <Route
           path="/toko-saya"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <TokoSayaPage />
-            </ProtectedRoute>
+            </RoleRoute>
           }
         />
-
         <Route
           path="/toko-saya/:storeId"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <StoreDetailPage />
-            </ProtectedRoute>
+            </RoleRoute>
           }
         />
-
         <Route
           path="/produk"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <ProdukPage />
-            </ProtectedRoute>
+            </RoleRoute>
           }
         />
-
         <Route
           path="/inventory"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <InventoryPage />
-            </ProtectedRoute>
+            </RoleRoute>
           }
         />
-
-        <Route
-          path="/manajemen-manager"
-          element={
-            <ProtectedRoute allowedRoles={['owner']}>
-              <ManajemenManagerPage />
-            </ProtectedRoute>
-          }
-        />
-
         <Route
           path="/kategori"
           element={
-            <ProtectedRoute allowedRoles={['owner']}>
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
               <KategoriPage />
-            </ProtectedRoute>
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/penjualan"
+          element={
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
+              <PenjualanPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manajemen-manager"
+          element={
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
+              <ManajemenManagerPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/laporan"
+          element={
+            <RoleRoute allowedRoles={[ROLES.OWNER]}>
+              <LaporanPage />
+            </RoleRoute>
           }
         />
 
-        {/* =========================
-            MANAGER ROUTES
-        ========================= */}
-
+        {/* ==================== MANAGER ROUTES ==================== */}
         <Route
           path="/manager/dashboard"
           element={
-            <ProtectedRoute allowedRoles={['manager']}>
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
               <ManagerDashboardPage />
-            </ProtectedRoute>
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manager/products"
+          element={
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
+              <ManagerProductsPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manager/inventory"
+          element={
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
+              <ManagerInventoryPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manager/sales"
+          element={
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
+              <ManagerSalesPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manager/reports"
+          element={
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
+              <ManagerReportsPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/manager/staff"
+          element={
+            <RoleRoute allowedRoles={[ROLES.MANAGER]}>
+              <ManagerStaffPage />
+            </RoleRoute>
+          }
+        />
+
+        {/* ==================== CASHIER & CUSTOMER ROUTES ==================== */}
+        <Route
+          path="/cashier/dashboard"
+          element={
+            <RoleRoute allowedRoles={[ROLES.CASHIER]}>
+              <CashierDashboardPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/customer/dashboard"
+          element={
+            <RoleRoute allowedRoles={[ROLES.CUSTOMER]}>
+              <CustomerDashboardPage />
+            </RoleRoute>
           }
         />
 
@@ -156,11 +221,9 @@ function AppRouter() {
                 <h1 className="text-6xl font-bold text-zinc-900 dark:text-zinc-100 mb-4">
                   404
                 </h1>
-
                 <p className="text-xl text-zinc-600 dark:text-zinc-400 mb-8">
                   Halaman tidak ditemukan
                 </p>
-
                 <a
                   href="/"
                   className="text-brand-600 dark:text-brand-400 hover:underline"

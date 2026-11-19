@@ -6,7 +6,7 @@
  * - Tailwind v3 syntax (@tailwind, bukan @import)
  * - Focus ring pakai CSS murni (hindari bug @apply + dark: variant)
  */
-@import './tokens.css';
+
 /* ============================================
    TAILWIND DIRECTIVES (v3)
    ============================================ */

@@ -104,4 +104,20 @@ export const ENDPOINTS = Object.freeze({
     UPDATE: (id) => `/outlets/${id}`,
     DELETE: (id) => `/outlets/${id}`,
   },
+
+  // Dashboard & Analytics (Modul 10)
+  DASHBOARD: {
+    STORES: '/dashboard/stores',
+    SUMMARY: (storeId) => `/dashboard/summary?store_id=${storeId}`,
+    LOW_STOCK: (storeId) => `/dashboard/low-stock?store_id=${storeId}`,
+    RECENT_TRANSACTIONS: (storeId, limit = 5) => `/dashboard/recent-transactions?store_id=${storeId}&limit=${limit}`,
+  },
+
+  ANALYTICS: {
+    TOP_PRODUCTS: (storeId, limit = 10) => `/analytics/top-products?store_id=${storeId}&limit=${limit}`,
+    PROFIT: (storeId, start = '', end = '') => `/analytics/profit?store_id=${storeId}${start ? '&start_date=' + start : ''}${end ? '&end_date=' + end : ''}`,
+    SALES_TREND: (storeId, days = 30) => `/analytics/sales-trend?store_id=${storeId}&days=${days}`,
+    PRODUCT_CATALOG: (storeId, search = '') => `/analytics/product-catalog?store_id=${storeId}${search ? '&search=' + encodeURIComponent(search) : ''}`,
+    CUSTOMER_SEGMENTS: '/analytics/customer-segments',
+  },
 });
