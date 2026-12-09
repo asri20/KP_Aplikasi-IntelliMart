@@ -258,6 +258,37 @@ const StockMovementController = {
         });
       }
 
+      // Varian HARUS milik toko yang sama dengan store_id request.
+      // (Varian legacy tanpa store_id hanya boleh bila sudah terdaftar di toko tsb.)
+      const variantStoreId = variant.store_id ?? variant.product_store_id;
+      if (variantStoreId !== null && variantStoreId !== undefined) {
+        if (Number(variantStoreId) !== Number(store_id)) {
+          return res.status(409).json({
+            success: false,
+            message: 'Varian ini bukan milik toko yang dipilih.',
+            error: 'VARIANT_STORE_MISMATCH'
+          });
+        }
+      } else {
+        const registered = await StockMovementModel.getCurrentStock(Number(store_id), Number(variant_id));
+        if (registered === null) {
+          return res.status(409).json({
+            success: false,
+            message: 'Varian legacy ini belum terdaftar di toko yang dipilih.',
+            error: 'VARIANT_STORE_MISMATCH'
+          });
+        }
+      }
+
+      // Varian nonaktif tidak boleh menerima stok masuk (stok keluar/penyesuaian tetap boleh agar bisa dibersihkan).
+      if (Number(variant.is_active) !== 1 && !OUTGOING_TYPES.includes(movement_type)) {
+        return res.status(409).json({
+          success: false,
+          message: 'Varian nonaktif tidak dapat menerima stok masuk. Aktifkan varian terlebih dahulu.',
+          error: 'VARIANT_INACTIVE'
+        });
+      }
+
       if (supplier_id !== undefined && supplier_id !== null && supplier_id !== '') {
         if (!isPositiveInteger(supplier_id)) {
           return res.status(400).json({

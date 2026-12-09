@@ -1,147 +1,114 @@
-
 const pool = require('../config/db');
 
-async function getAllCategories(ownerId) {
+async function getAllCategories(storeId) {
   const [rows] = await pool.query(
-    `SELECT id, parent_id, category_name, is_active, owner_id
-     FROM tm_category
-     WHERE owner_id = ?
-     ORDER BY id ASC`,
-    [ownerId]
+    `SELECT id, parent_id, category_name, is_active, owner_id, store_id, created_at, updated_at
+     FROM tm_category WHERE store_id = ? ORDER BY id ASC`,
+    [storeId]
   );
-
   return rows;
 }
 
-// Digunakan oleh productController.js saat membuat produk.
 async function findById(id) {
-  const [rows] = await pool.query(
-    `SELECT id, parent_id, category_name, is_active, owner_id
-     FROM tm_category
-     WHERE id = ?
-     LIMIT 1`,
-    [id]
-  );
-
+  const [rows] = await pool.query('SELECT * FROM tm_category WHERE id = ? LIMIT 1', [id]);
   return rows[0] || null;
 }
 
-// Mencari kategori yang dimiliki owner.
-async function findAccessibleById(id, ownerId) {
-  return findOwnedById(id, ownerId);
+async function findByStoreId(id, storeId, { activeOnly = false } = {}) {
+  const [rows] = await pool.query(
+    `SELECT * FROM tm_category WHERE id = ? AND store_id = ? ${activeOnly ? 'AND is_active = 1' : ''} LIMIT 1`,
+    [id, storeId]
+  );
+  return rows[0] || null;
 }
 
 async function findOwnedById(id, ownerId) {
   const [rows] = await pool.query(
-    `SELECT id, parent_id, category_name, is_active, owner_id
-     FROM tm_category
-     WHERE id = ? AND owner_id = ?
-     LIMIT 1`,
+    `SELECT c.* FROM tm_category c
+     INNER JOIN tm_store s ON s.id = c.store_id
+     WHERE c.id = ? AND s.owner_id = ? AND s.is_active = 1 LIMIT 1`,
     [id, ownerId]
   );
-
   return rows[0] || null;
 }
 
-// Mencari nama kategori duplikat milik owner yang sama.
-// excludeId digunakan saat mengedit kategori.
-async function findDuplicateName(categoryName, ownerId, excludeId = null) {
+
+async function wouldCreateCycle(categoryId, proposedParentId, storeId) {
+  let cursor = proposedParentId;
+  const visited = new Set();
+  while (cursor !== null && cursor !== undefined) {
+    if (Number(cursor) === Number(categoryId)) return true;
+    if (visited.has(Number(cursor))) return true;
+    visited.add(Number(cursor));
+    const parent = await findByStoreId(cursor, storeId);
+    if (!parent) return true;
+    cursor = parent.parent_id;
+  }
+  return false;
+}
+
+async function findDuplicateName(categoryName, storeId, excludeId = null) {
   const [rows] = await pool.query(
-    `SELECT id, category_name
-     FROM tm_category
-     WHERE owner_id = ?
-       AND LOWER(TRIM(category_name)) = LOWER(TRIM(?))
-       AND (? IS NULL OR id <> ?)
-     LIMIT 1`,
-    [ownerId, categoryName, excludeId, excludeId]
+    `SELECT id, category_name FROM tm_category
+     WHERE store_id = ? AND LOWER(TRIM(category_name)) = LOWER(TRIM(?))
+       AND (? IS NULL OR id <> ?) LIMIT 1`,
+    [storeId, categoryName, excludeId, excludeId]
   );
-
   return rows[0] || null;
 }
 
-async function createCategory({
-  category_name,
-  parent_id,
-  owner_id,
-}) {
+async function createCategory({ category_name, parent_id, owner_id, store_id }) {
   const [result] = await pool.query(
-    `INSERT INTO tm_category
-       (parent_id, category_name, owner_id)
-     VALUES (?, ?, ?)`,
-    [parent_id || null, category_name, owner_id]
+    `INSERT INTO tm_category (parent_id, category_name, owner_id, store_id)
+     VALUES (?, ?, ?, ?)`,
+    [parent_id || null, category_name, owner_id, store_id]
   );
-
-  return findOwnedById(result.insertId, owner_id);
+  return findByStoreId(result.insertId, store_id);
 }
 
-async function updateCategory(
-  id,
-  ownerId,
-  { category_name, parent_id, is_active }
-) {
-  await pool.query(
-    `UPDATE tm_category
-     SET category_name = ?,
-         parent_id = ?,
-         is_active = ?
-     WHERE id = ? AND owner_id = ?`,
-    [
-      category_name,
-      parent_id || null,
-      is_active ?? 1,
-      id,
-      ownerId,
-    ]
+async function updateCategory(id, storeId, { category_name, parent_id, is_active }) {
+  const [result] = await pool.query(
+    `UPDATE tm_category SET category_name = ?, parent_id = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND store_id = ?`,
+    [category_name, parent_id || null, is_active, id, storeId]
   );
-
-  return findOwnedById(id, ownerId);
+  if (!result.affectedRows) return null;
+  return findByStoreId(id, storeId);
 }
 
-// Kategori tidak boleh dihapus jika masih digunakan produk.
-async function deleteCategory(id, ownerId) {
+async function deleteCategory(id, storeId) {
   const connection = await pool.getConnection();
-
   try {
     await connection.beginTransaction();
-
-    const [categoryRows] = await connection.query(
-      `SELECT id, parent_id, category_name, is_active, owner_id
-       FROM tm_category
-       WHERE id = ? AND owner_id = ?
-       FOR UPDATE`,
-      [id, ownerId]
+    const [rows] = await connection.query(
+      `SELECT * FROM tm_category WHERE id = ? AND store_id = ? FOR UPDATE`,
+      [id, storeId]
     );
-
-    const category = categoryRows[0];
-
+    const category = rows[0] || null;
     if (!category) {
       await connection.rollback();
-      return { category: null, productCount: 0 };
+      return { category: null, productCount: 0, childCount: 0 };
     }
 
-    const [countRows] = await connection.query(
-      `SELECT COUNT(*) AS total
-       FROM tm_product
-       WHERE category_id = ?`,
-      [id]
+    const [[products]] = await connection.query(
+      'SELECT COUNT(*) AS total FROM tm_product WHERE category_id = ? AND store_id = ?',
+      [id, storeId]
     );
+    const [[children]] = await connection.query(
+      'SELECT COUNT(*) AS total FROM tm_category WHERE parent_id = ? AND store_id = ?',
+      [id, storeId]
+    );
+    const productCount = Number(products.total || 0);
+    const childCount = Number(children.total || 0);
 
-    const productCount = Number(countRows[0]?.total || 0);
-
-    if (productCount > 0) {
+    if (productCount || childCount) {
       await connection.rollback();
-      return { category, productCount };
+      return { category, productCount, childCount };
     }
 
-    await connection.query(
-      `DELETE FROM tm_category
-       WHERE id = ? AND owner_id = ?`,
-      [id, ownerId]
-    );
-
+    await connection.query('DELETE FROM tm_category WHERE id = ? AND store_id = ?', [id, storeId]);
     await connection.commit();
-
-    return { category, productCount: 0 };
+    return { category, productCount: 0, childCount: 0 };
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -153,9 +120,10 @@ async function deleteCategory(id, ownerId) {
 module.exports = {
   getAllCategories,
   findById,
-  findAccessibleById,
+  findByStoreId,
   findOwnedById,
   findDuplicateName,
+  wouldCreateCycle,
   createCategory,
   updateCategory,
   deleteCategory,

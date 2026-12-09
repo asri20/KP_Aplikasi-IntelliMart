@@ -1,42 +1,133 @@
-// src/controllers/storeController.js
+
 const storeModel = require('../models/storeModel');
 const { logActivity } = require('../helpers/loggerHelper');
 const userModel = require('../models/userModel');
 
+function getOwnerId(req) {
+  return Number(req.user.id);
+}
+
+// Validasi Manager sebelum ditugaskan ke toko.
+async function validateManager(managerId, storeId = null) {
+  const manager = await userModel.findById(managerId);
+
+  if (!manager) {
+    return {
+      valid: false,
+      status: 404,
+      message: 'User Manager tidak ditemukan.'
+    };
+  }
+
+  if (Number(manager.is_active) !== 1) {
+    return {
+      valid: false,
+      status: 400,
+      message: 'Akun Manager tidak aktif.'
+    };
+  }
+
+  const managerRole = await userModel.findRoleByName('Manager');
+
+  if (
+    !managerRole ||
+    Number(manager.role_id) !== Number(managerRole.id)
+  ) {
+    return {
+      valid: false,
+      status: 400,
+      message: 'User yang dipilih harus memiliki role Manager.'
+    };
+  }
+
+  const existingStore = await storeModel.findByManagerId(managerId);
+
+  if (existingStore && Number(existingStore.id) !== Number(storeId)) {
+    return {
+      valid: false,
+      status: 409,
+      message: 'Manager ini sudah ditugaskan ke toko lain.'
+    };
+  }
+
+  return {
+    valid: true,
+    manager
+  };
+}
+
 // ========================================================
-// 1. CREATE STORE (Khusus Owner)
+// CREATE STORE
+// POST /api/stores
 // ========================================================
 async function createStore(req, res) {
   try {
-    const { store_name, location, phone, manager_id } = req.body;
-    const owner_id = req.user.id; // Diambil otomatis dari JWT token
+    const {
+      store_name,
+      location,
+      phone,
+      manager_id
+    } = req.body;
 
-    if (!store_name) {
+    const ownerId = getOwnerId(req);
+
+    if (
+      typeof store_name !== 'string' ||
+      !store_name.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Nama toko (store_name) wajib diisi.'
       });
     }
 
+    // Jika Manager diberikan ketika membuat toko,
+    // pastikan Manager valid dan belum ditugaskan ke toko lain.
+    let managerId = null;
+
+    if (manager_id !== undefined && manager_id !== null && manager_id !== '') {
+      managerId = Number(manager_id);
+
+      if (!Number.isInteger(managerId) || managerId <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'manager_id harus berupa ID yang valid.'
+        });
+      }
+
+      const validation = await validateManager(managerId);
+
+      if (!validation.valid) {
+        return res.status(validation.status).json({
+          success: false,
+          message: validation.message
+        });
+      }
+    }
+
     const newStore = await storeModel.createStore({
-      store_name,
+      store_name: store_name.trim(),
       location: location || null,
       phone: phone || null,
-      owner_id,
-      manager_id: manager_id || null
+      owner_id: ownerId,
+      manager_id: managerId
     });
 
-    // 📝 Catat ke tt_activity_log
-    await logActivity(owner_id, 'CREATE_STORE', 'tm_store', newStore.id);
+    await logActivity(
+      ownerId,
+      'CREATE_STORE',
+      'tm_store',
+      newStore.id
+    );
 
     return res.status(201).json({
       success: true,
-      message: 'Toko berhasil dibuat.',
+      message: 'Toko dan Gudang Utama berhasil dibuat.',
       data: newStore
     });
-
   } catch (error) {
     console.error('Error Create Store:', error);
+
     return res.status(500).json({
       success: false,
       message: 'Terjadi kesalahan server saat membuat toko.'
@@ -44,20 +135,18 @@ async function createStore(req, res) {
   }
 }
 
-
-
-
 // ========================================================
-// ASSIGN MANAGER TO STORE (Khusus Owner)
+// ASSIGN MANAGER TO STORE
+// PUT /api/stores/assign-manager
 // ========================================================
 async function assignManagerToStore(req, res) {
   try {
     const { store_id, manager_id } = req.body;
-    const ownerId = Number(req.user.id);
+
+    const ownerId = getOwnerId(req);
     const storeId = Number(store_id);
     const managerId = Number(manager_id);
 
-    // 1. Validasi input
     if (
       !Number.isInteger(storeId) ||
       storeId <= 0 ||
@@ -70,7 +159,6 @@ async function assignManagerToStore(req, res) {
       });
     }
 
-    // 2. Pastikan toko tersedia dan milik Owner yang login
     const store = await storeModel.findById(storeId);
 
     if (!store) {
@@ -87,48 +175,30 @@ async function assignManagerToStore(req, res) {
       });
     }
 
-    // 3. Pastikan user tersedia dan aktif
-    const manager = await userModel.findById(managerId);
-
-    if (!manager) {
-      return res.status(404).json({
-        success: false,
-        message: 'User Manager tidak ditemukan.'
-      });
-    }
-
-    if (Number(manager.is_active) !== 1) {
+    if (Number(store.is_active) !== 1) {
       return res.status(400).json({
         success: false,
-        message: 'Akun Manager tidak aktif.'
+        message: 'Manager tidak dapat ditugaskan ke toko yang tidak aktif.'
       });
     }
 
-    // 4. Pastikan role user adalah Manager
-    const managerRole = await userModel.findRoleByName('Manager');
+    const validation = await validateManager(managerId, storeId);
 
-    if (!managerRole || Number(manager.role_id) !== Number(managerRole.id)) {
-      return res.status(400).json({
+    if (!validation.valid) {
+      return res.status(validation.status).json({
         success: false,
-        message: 'User yang dipilih harus memiliki role Manager.'
+        message: validation.message
       });
     }
 
-    // 5. Manager tidak boleh ditugaskan ke toko lain
-    const existingStore = await storeModel.findByManagerId(managerId);
-
-    if (existingStore && Number(existingStore.id) !== storeId) {
-      return res.status(409).json({
-        success: false,
-        message: 'Manager ini sudah ditugaskan ke toko lain.'
-      });
-    }
-
-    // 6. Simpan penugasan
     await storeModel.assignManager(storeId, managerId);
 
-    // 7. Catat aktivitas
-    await logActivity(ownerId, 'ASSIGN_MANAGER', 'tm_store', storeId);
+    await logActivity(
+      ownerId,
+      'ASSIGN_MANAGER',
+      'tm_store',
+      storeId
+    );
 
     return res.status(200).json({
       success: true,
@@ -145,11 +215,15 @@ async function assignManagerToStore(req, res) {
 }
 
 // ========================================================
-// 3. GET MY STORES (Daftar Toko milik Owner)
+// GET MY STORES
+// GET /api/stores
 // ========================================================
 async function getMyStores(req, res) {
   try {
-    const stores = await storeModel.findByOwnerId(req.user.id);
+    const ownerId = getOwnerId(req);
+
+    const stores = await storeModel.findByOwnerId(ownerId);
+
     return res.status(200).json({
       success: true,
       message: 'Berhasil mengambil daftar toko.',
@@ -157,6 +231,7 @@ async function getMyStores(req, res) {
     });
   } catch (error) {
     console.error('Error Get Stores:', error);
+
     return res.status(500).json({
       success: false,
       message: 'Terjadi kesalahan server saat mengambil daftar toko.'

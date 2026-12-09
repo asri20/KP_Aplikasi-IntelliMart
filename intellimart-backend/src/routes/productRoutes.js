@@ -1,61 +1,19 @@
-// src/routes/productRoutes.js
-
 const express = require('express');
-
 const router = express.Router();
-
 const ProductController = require('../controllers/productController');
 const { verifyToken, checkOwner } = require('../middlewares/authMiddleware');
 
-// =====================================================
-// PRODUCT ROUTES
-// Semua endpoint produk membutuhkan login.
-// Owner hanya bisa mengakses produk miliknya sendiri.
-// =====================================================
-
-// GET /api/products
-// Ambil semua produk milik Owner yang sedang login
-router.get(
-  '/',
-  verifyToken,
-  checkOwner,
-  ProductController.getAll
-);
-
-// GET /api/products/:id
-// Ambil detail produk milik Owner yang sedang login
-router.get(
-  '/:id',
-  verifyToken,
-  checkOwner,
-  ProductController.getById
-);
-
-// POST /api/products
-// Buat produk baru
-router.post(
-  '/',
-  verifyToken,
-  checkOwner,
-  ProductController.create
-);
-
-// PUT /api/products/:id
-// Update produk milik Owner
-router.put(
-  '/:id',
-  verifyToken,
-  checkOwner,
-  ProductController.update
-);
-
-// DELETE /api/products/:id
-// Hapus produk milik Owner
-router.delete(
-  '/:id',
-  verifyToken,
-  checkOwner,
-  ProductController.delete
-);
+// Katalog produk bersifat per toko.
+// GET /            -> ?store_id=...  (daftar produk satu toko)
+// GET /overview    -> ringkasan semua toko milik Owner (hanya baca) -- WAJIB sebelum '/:id'
+// POST /           -> body.store_id
+// DELETE /:id      -> menonaktifkan produk (soft delete)
+router.use(verifyToken, checkOwner);
+router.get('/overview', ProductController.getOverview);
+router.get('/', ProductController.getAll);
+router.get('/:id', ProductController.getById);
+router.post('/', ProductController.create);
+router.put('/:id', ProductController.update);
+router.delete('/:id', ProductController.delete);
 
 module.exports = router;

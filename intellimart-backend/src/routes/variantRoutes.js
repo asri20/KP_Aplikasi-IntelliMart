@@ -12,6 +12,7 @@ router.get('/', VariantController.getAll);
 router.get('/:id', VariantController.getById);
 router.post('/', VariantController.create);
 router.put('/:id', VariantController.update);
+router.patch('/:id/status', VariantController.setStatus);
 router.delete('/:id', VariantController.delete);
 
 module.exports = router;

@@ -1,4 +1,3 @@
-
 const ProductStockModel = require('../models/productStockModel');
 const StoreModel = require('../models/storeModel');
 const VariantModel = require('../models/variantModel');
@@ -156,6 +155,20 @@ const ProductStockController = {
         return res.status(404).json({
           success: false,
           message: `Varian dengan ID ${variant_id} tidak ditemukan`
+        });
+      }
+
+      // Varian milik toko tertentu hanya boleh didaftarkan ke toko yang sama.
+      // (Varian legacy dengan store_id NULL tetap diizinkan demi kompatibilitas data lama.)
+      if (
+        variant.store_id !== null &&
+        variant.store_id !== undefined &&
+        Number(variant.store_id) !== Number(store_id)
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'Varian ini milik toko lain dan tidak dapat didaftarkan ke toko ini.',
+          error: 'VARIANT_STORE_MISMATCH'
         });
       }
 
@@ -334,6 +347,22 @@ const ProductStockController = {
           success: false,
           message: `Data stok/harga untuk toko ${store_id} & varian ${variant_id} tidak ditemukan`
         });
+      }
+
+      // Jangan hapus baris stok bila masih ada stok atau sudah punya riwayat pergerakan.
+      const current = await ProductStockModel.findOne(store_id, variant_id);
+      if (current) {
+        const [[hist]] = await require('../config/db').query(
+          'SELECT COUNT(*) AS total FROM tt_stock_movement WHERE store_id = ? AND variant_id = ?',
+          [store_id, variant_id]
+        );
+        if (Number(current.stock) > 0 || Number(hist.total) > 0) {
+          return res.status(409).json({
+            success: false,
+            message: 'Data stok tidak dapat dihapus karena masih ada stok atau sudah punya riwayat pergerakan. Nonaktifkan varian sebagai gantinya.',
+            error: 'STOCK_HAS_HISTORY'
+          });
+        }
       }
 
       const data = await ProductStockModel.delete(

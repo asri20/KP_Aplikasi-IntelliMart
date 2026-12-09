@@ -19,12 +19,13 @@ const unitConversionRoutes = require("./routes/unitConversionRoutes");
 const productImageRoutes = require("./routes/productImageRoutes");
 const transactionRoutes = require("./routes/transactionRoutes");
 const reportRoutes = require("./routes/reportRoutes");
+const warehouseRoutes = require("./routes/warehouseRoutes");
 
 const app = express();
 
 app.use(cors({
   origin: process.env.CORS_ORIGIN || "http://localhost:5173",
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
 
@@ -54,7 +55,7 @@ app.get("/api", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/stores", storeRoutes);
-
+app.use("/api/warehouses", warehouseRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/brands", brandRoutes);
 app.use("/api/units", unitRoutes);
@@ -68,6 +69,7 @@ app.use("/api/unit-conversions", unitConversionRoutes);
 app.use("/api/product-images", productImageRoutes);
 app.use("/api/transactions", transactionRoutes);
 app.use("/api/reports", reportRoutes);
+
 
 app.use((req, res) => {
   res.status(404).json({
