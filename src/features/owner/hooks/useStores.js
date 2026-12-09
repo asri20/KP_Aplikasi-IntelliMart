@@ -1,17 +1,49 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { QUERY_KEYS } from '@shared/lib/constants/queryKeys';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
-import { createStore, getStores } from '../services/storeService';
+import {
+  getStores,
+  createStore,
+  assignManager,
+} from '../services/storeService';
+
+export const STORE_QUERY_KEY = ['stores'];
 
 export function useStores() {
-  return useQuery({ queryKey: QUERY_KEYS.STORES, queryFn: getStores });
+  return useQuery({
+    queryKey: STORE_QUERY_KEY,
+    queryFn: getStores,
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
 }
 
 export function useCreateStore() {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: createStore,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.STORES }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: STORE_QUERY_KEY,
+      });
+    },
+  });
+}
+
+export function useAssignManager() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: assignManager,
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: STORE_QUERY_KEY,
+      });
+    },
   });
 }

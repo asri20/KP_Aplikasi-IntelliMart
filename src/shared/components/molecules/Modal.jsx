@@ -6,7 +6,12 @@ import PropTypes from 'prop-types';
  * Modal - Molecule
  * Dialog sederhana: tutup via Esc, klik overlay, atau tombol ×.
  */
-function Modal({ isOpen, onClose, title, description, children }) {
+const MODAL_SIZES = Object.freeze({
+  md: 'max-w-md',
+  lg: 'max-w-2xl',
+});
+
+function Modal({ isOpen, onClose, title, description, children, size = 'md' }) {
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKeyDown = (e) => e.key === 'Escape' && onClose();
@@ -29,7 +34,7 @@ function Modal({ isOpen, onClose, title, description, children }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+        className={`relative max-h-[90vh] w-full ${MODAL_SIZES[size] ?? MODAL_SIZES.md} overflow-y-auto rounded-2xl bg-white p-6 shadow-xl`}
       >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
@@ -59,6 +64,7 @@ Modal.propTypes = {
   title: PropTypes.string.isRequired,
   description: PropTypes.string,
   children: PropTypes.node,
+  size: PropTypes.oneOf(['md', 'lg']),
 };
 
 export default Modal;

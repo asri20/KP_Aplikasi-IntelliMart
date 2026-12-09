@@ -7,6 +7,11 @@
  * - Focus ring pakai CSS murni (hindari bug @apply + dark: variant)
  */
 
+ /* ============================================
+   DESIGN TOKENS
+   ============================================ */
+@import './tokens.css';
+
 /* ============================================
    TAILWIND DIRECTIVES (v3)
    ============================================ */
@@ -14,10 +19,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ============================================
-   DESIGN TOKENS
-   ============================================ */
-@import './tokens.css';
+
 
 /* ============================================
    COMPONENTS LAYER

@@ -23,6 +23,11 @@ const menuItems = [
     path: '/inventory',
   },
   {
+    label: 'Harga Bertingkat',
+    icon: '◈',
+    path: '/harga-bertingkat',
+  },
+  {
     label: 'Kategori',
     icon: '◇',
     path: '/kategori',

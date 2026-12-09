@@ -1,41 +1,67 @@
-import { useState } from 'react';
 
+import { useState } from 'react';
 import PropTypes from 'prop-types';
 
 import { Button } from '@shared/components/atoms';
 import { FormField, Modal } from '@shared/components/molecules';
 
-import { useCreateStore } from '../../hooks';
+import { useCreateStore } from '../../hooks/useStores';
 
-const EMPTY = { name: '', location: '', phone: '' };
+const EMPTY_FORM = {
+  name: '',
+  location: '',
+  phone: '',
+};
 
 const CreateStoreModal = ({ isOpen, onClose }) => {
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
+
   const createStore = useCreateStore();
 
-  const handleChange = (e) => setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
 
   const handleClose = () => {
-    setForm(EMPTY);
+    if (createStore.isPending) return;
+
+    setForm(EMPTY_FORM);
     setError('');
     onClose();
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
 
-    if (!form.name.trim() || !form.location.trim()) {
-      setError('Nama toko dan alamat wajib diisi.');
+    if (!form.name.trim()) {
+      setError('Nama toko wajib diisi.');
+      return;
+    }
+
+    if (!form.location.trim()) {
+      setError('Alamat toko wajib diisi.');
       return;
     }
 
     try {
       await createStore.mutateAsync(form);
-      handleClose();
+
+      setForm(EMPTY_FORM);
+      setError('');
+      onClose();
     } catch (err) {
-      setError(err.message);
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Gagal membuat toko. Silakan coba lagi.'
+      );
     }
   };
 
@@ -44,11 +70,18 @@ const CreateStoreModal = ({ isOpen, onClose }) => {
       isOpen={isOpen}
       onClose={handleClose}
       title="Tambah Toko Baru"
-      description="Toko akan terhubung ke akun Owner Anda."
+      description="Toko akan terhubung dengan akun Owner Anda. Gudang Utama akan dibuat secara otomatis."
     >
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-4"
+        noValidate
+      >
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
             {error}
           </p>
         )}
@@ -61,6 +94,7 @@ const CreateStoreModal = ({ isOpen, onClose }) => {
           placeholder="IntelliMart Dago"
           fullWidth
         />
+
         <FormField
           label="Alamat"
           name="location"
@@ -69,6 +103,7 @@ const CreateStoreModal = ({ isOpen, onClose }) => {
           placeholder="Jl. Ir. H. Djuanda No. 88, Bandung"
           fullWidth
         />
+
         <FormField
           label="No. Telepon (opsional)"
           name="phone"
@@ -78,11 +113,30 @@ const CreateStoreModal = ({ isOpen, onClose }) => {
           fullWidth
         />
 
+        <div className="rounded-xl border border-orange-100 bg-orange-50/60 p-3">
+          <p className="text-sm font-semibold text-slate-800">
+            🏬 Gudang Utama
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Sistem akan otomatis membuat Gudang Utama ketika toko berhasil dibuat.
+          </p>
+        </div>
+
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={handleClose}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleClose}
+            disabled={createStore.isPending}
+          >
             Batal
           </Button>
-          <Button type="submit" loading={createStore.isPending}>
+
+          <Button
+            type="submit"
+            loading={createStore.isPending}
+            disabled={createStore.isPending}
+          >
             Simpan Toko
           </Button>
         </div>

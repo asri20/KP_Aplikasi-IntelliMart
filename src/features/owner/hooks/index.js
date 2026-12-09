@@ -1,8 +1,15 @@
 export { useStores, useCreateStore } from './useStores';
 export {
-  useProducts,
+  useStoreProducts,
+  useProductOverview,
+  useProductVariants,
   useCreateProduct,
   useUpdateProduct,
-  useDeleteProduct,
+  useDeactivateProduct,
+  useReactivateProduct,
+  useCreateVariant,
+  useUpdateVariant,
+  useSetVariantActive,
   useProductOptions,
+  useCreateMasterItem,
 } from './useProducts';

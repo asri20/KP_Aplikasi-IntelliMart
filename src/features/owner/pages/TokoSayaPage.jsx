@@ -1,14 +1,18 @@
+
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { Button } from '@shared/components/atoms';
+
 import { StatCard, StoreCard } from '@features/owner/components/molecules';
+
 import {
   OwnerSidebar,
   OwnerHeader,
   CreateStoreModal,
 } from '@features/owner/components/organisms';
-import { useStores } from '@features/owner/hooks';
+
+import { useStores } from '../hooks/useStores';
 
 const TokoSayaPage = () => {
   const navigate = useNavigate();
@@ -26,7 +30,7 @@ const TokoSayaPage = () => {
   const [showCreateStore, setShowCreateStore] = useState(false);
 
   const totalActive = stores.filter(
-    (store) => store.isActive && store.manager
+    (store) => store.isActive
   ).length;
 
   const withoutManager = stores.filter(
@@ -39,12 +43,13 @@ const TokoSayaPage = () => {
     return stores.filter((store) => {
       const matchText =
         !query ||
-        (store.name ?? '').toLowerCase().includes(query) ||
-        (store.location ?? '').toLowerCase().includes(query);
+        (store.name || '').toLowerCase().includes(query) ||
+        (store.location || '').toLowerCase().includes(query);
 
       const matchStatus =
         status === 'all' ||
-        (status === 'active' && store.isActive && store.manager) ||
+        (status === 'active' && store.isActive) ||
+        (status === 'inactive' && !store.isActive) ||
         (status === 'nomanager' && !store.manager);
 
       return matchText && matchStatus;
@@ -64,7 +69,6 @@ const TokoSayaPage = () => {
           <OwnerHeader />
 
           <main className="flex-1 p-6 lg:p-8">
-            {/* Title + CTA */}
             <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
               <div className="flex items-center gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-2xl">
@@ -90,7 +94,6 @@ const TokoSayaPage = () => {
               </Button>
             </div>
 
-            {/* Statistics */}
             <div className="grid gap-5 sm:grid-cols-3">
               <StatCard
                 icon="🏬"
@@ -113,11 +116,10 @@ const TokoSayaPage = () => {
                 tone="purple"
                 title="Belum Ada Manager"
                 value={withoutManager}
-                description="Perlu assign manager"
+                description="Perlu assign Manager"
               />
             </div>
 
-            {/* Search + Filter */}
             <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="relative flex-1">
                 <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
@@ -140,22 +142,23 @@ const TokoSayaPage = () => {
               >
                 <option value="all">Semua Status</option>
                 <option value="active">Aktif</option>
+                <option value="inactive">Tidak Aktif</option>
                 <option value="nomanager">Tanpa Manager</option>
               </select>
             </div>
 
-            {/* Loading */}
             {isLoading && (
               <p className="mt-10 text-center text-sm text-slate-500">
                 Memuat toko...
               </p>
             )}
 
-            {/* Error */}
             {isError && (
               <div className="mt-10 text-center">
                 <p className="text-sm text-red-600">
-                  {error?.message ?? 'Gagal memuat toko.'}
+                  {error?.response?.data?.message ||
+                    error?.message ||
+                    'Gagal memuat toko.'}
                 </p>
 
                 <Button
@@ -169,7 +172,6 @@ const TokoSayaPage = () => {
               </div>
             )}
 
-            {/* Empty stores */}
             {!isLoading && !isError && stores.length === 0 && (
               <div className="mt-10 rounded-2xl border border-dashed border-orange-200 bg-orange-50/40 p-10 text-center">
                 <p className="text-lg font-semibold text-slate-800">
@@ -177,7 +179,7 @@ const TokoSayaPage = () => {
                 </p>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  Mulai dengan membuat toko pertama Anda, lalu tambahkan manager dan kasir.
+                  Mulai dengan membuat toko pertama Anda.
                 </p>
 
                 <Button
@@ -189,7 +191,6 @@ const TokoSayaPage = () => {
               </div>
             )}
 
-            {/* Store cards */}
             {!isLoading && !isError && stores.length > 0 && (
               <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                 {filtered.map((store) => (

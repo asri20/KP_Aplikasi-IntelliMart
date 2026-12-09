@@ -5,3 +5,7 @@ export { default as CategoryChart } from './CategoryChart';
 export { default as ProductTable } from './ProductTable';
 export { default as CreateStoreModal } from './CreateStoreModal';
 export { default as CreateProductModal } from './CreateProductModal';
+export { default as ProductDetailModal } from './ProductDetailModal';
+export { default as ReceiveStockModal } from './ReceiveStockModal';
+export { default as WarehouseManagement } from './WarehouseManagement';
+export { default as VariantManagerModal } from './VariantManagerModal';

@@ -23,3 +23,23 @@ export const QUERY_KEYS = Object.freeze({
   // Dashboard (placeholder untuk iterasi 3)
   DASHBOARD_STATS: ['dashboard', 'stats'],
 });
+
+/**
+ * Query key berbasis toko (store_id) agar cache satu toko
+ * tidak pernah dipakai oleh toko lain.
+ */
+export const productKeys = Object.freeze({
+  all: ['products'],
+  store: (storeId, filters = {}) => ['products', 'store', String(storeId), filters],
+  overview: (filters = {}) => ['products', 'overview', filters],
+  variants: (storeId, productId) => [
+    'products',
+    'variants',
+    String(storeId),
+    String(productId),
+  ],
+});
+
+export const masterKeys = Object.freeze({
+  list: (storeId, type) => ['master', String(storeId), type],
+});

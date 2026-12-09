@@ -2,13 +2,30 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { Button } from '@shared/components/atoms';
+import { ErrorState } from '@shared/components/feedback';
+
 import {
   OwnerSidebar,
   OwnerHeader,
+  WarehouseManagement,
+  ProductTable,
+  CreateProductModal,
+  ProductDetailModal,
+  VariantManagerModal,
 } from '@features/owner/components/organisms';
-import AddProductToStoreModal from '@features/owner/components/organisms/AddProductToStoreModal';
-import { useStores } from '../hooks/useStores';
+
+import {
+  useStores,
+  useProductOptions,
+  useDeactivateProduct,
+  useReactivateProduct,
+} from '../hooks';
+import VariantFilterSelect from '../components/molecules/VariantFilterSelect';
+import { useVariantProducts } from '../hooks/useVariantProducts';
 import { getInventoryStocks } from '../services/inventoryService';
+import { getErrorMessage } from '../services/productService';
+
+const PAGE_SIZE = 10;
 
 const formatRupiah = (value) =>
   new Intl.NumberFormat('id-ID', {
@@ -17,9 +34,20 @@ const formatRupiah = (value) =>
     maximumFractionDigits: 0,
   }).format(Number(value ?? 0));
 
+const FLASH_STYLES = {
+  success: 'border-green-200 bg-green-50 text-green-700',
+  warning: 'border-amber-200 bg-amber-50 text-amber-800',
+  error: 'border-red-200 bg-red-50 text-red-700',
+};
+
+const FILTER_CLASS =
+  'rounded-xl border border-orange-100 bg-white px-4 py-2.5 text-sm text-slate-600 outline-none focus:border-orange-300';
+
 const StoreDetailPage = () => {
   const { storeId } = useParams();
   const navigate = useNavigate();
+
+  const validStoreId = Boolean(storeId && /^\d+$/.test(storeId));
 
   const {
     data: stores = [],
@@ -29,53 +57,38 @@ const StoreDetailPage = () => {
     refetch: refetchStores,
   } = useStores();
 
-  const [stockRows, setStockRows] = useState([]);
-  const [stocksLoading, setStocksLoading] = useState(true);
-  const [stocksError, setStocksError] = useState('');
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-
   const selectedStore = useMemo(
     () => stores.find((store) => String(store.id) === String(storeId)),
     [stores, storeId]
   );
 
+  // ---------- Ringkasan stok (kartu di atas) ----------
+  const [stockRows, setStockRows] = useState([]);
+  const [stocksError, setStocksError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
 
     const loadStocks = async () => {
-      setStocksLoading(true);
       setStocksError('');
       setStockRows([]);
 
-      if (!storeId || !/^\d+$/.test(storeId)) {
-        setStocksError('ID toko tidak valid.');
-        setStocksLoading(false);
-        return;
-      }
+      if (!validStoreId) return;
 
       try {
         const rows = await getInventoryStocks({ store_id: storeId });
 
         if (!cancelled) {
-          // Hanya tampilkan baris stok milik toko yang sedang dibuka.
-          const storeRows = (Array.isArray(rows) ? rows : []).filter(
-            (row) => String(row.store_id) === String(storeId)
+          setStockRows(
+            (Array.isArray(rows) ? rows : []).filter(
+              (row) => String(row.store_id) === String(storeId)
+            )
           );
-
-          setStockRows(storeRows);
         }
       } catch (error) {
         if (!cancelled) {
-          setStocksError(
-            error?.response?.data?.message ||
-              error?.message ||
-              'Gagal mengambil data stok toko.'
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setStocksLoading(false);
+          setStocksError(getErrorMessage(error, 'Gagal mengambil ringkasan stok toko.'));
         }
       }
     };
@@ -85,42 +98,136 @@ const StoreDetailPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [storeId, reloadKey]);
+  }, [storeId, validStoreId, reloadKey]);
 
-  const retryStocks = () => {
-    // Perubahan storeId tidak diperlukan; trigger ulang melalui state.
-    setStocksError('');
-    setStocksLoading(true);
+  const totalStock = stockRows.reduce((sum, row) => sum + Number(row.stock ?? 0), 0);
+  const totalValue = stockRows.reduce(
+    (sum, row) => sum + Number(row.stock ?? 0) * Number(row.base_price ?? 0),
+    0
+  );
 
-    getInventoryStocks({ store_id: storeId })
-      .then((rows) => {
-        const storeRows = (Array.isArray(rows) ? rows : []).filter(
-          (row) => String(row.store_id) === String(storeId)
-        );
-        setStockRows(storeRows);
-      })
-      .catch((error) => {
-        setStocksError(
-          error?.response?.data?.message ||
-            error?.message ||
-            'Gagal mengambil data stok toko.'
-        );
-      })
-      .finally(() => setStocksLoading(false));
+  // ---------- Filter & daftar produk ----------
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('all');
+  const [category, setCategory] = useState('all');
+  const [variantKey, setVariantKey] = useState('');
+  const [page, setPage] = useState(1);
+
+  // Debounce pencarian agar tidak memanggil API pada setiap ketikan.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput);
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Pindah toko: reset semua filter.
+  useEffect(() => {
+    setSearchInput('');
+    setSearch('');
+    setStatus('all');
+    setCategory('all');
+    setVariantKey('');
+    setPage(1);
+  }, [storeId]);
+
+  const {
+    data: productData,
+    isLoading: productsLoading,
+    isError: productsError,
+    error: productsErrorDetail,
+    refetch: refetchProducts,
+    variantOptions,
+    variantsByProduct,
+  } = useVariantProducts({
+    scope: 'store',
+    storeId: validStoreId ? storeId : null,
+    page,
+    limit: PAGE_SIZE,
+    search,
+    status,
+    category,
+    variantKey,
+  });
+
+  const products = productData?.items ?? [];
+  const meta = productData?.meta ?? { page: 1, total: 0, totalPages: 1 };
+
+  const { categories } = useProductOptions(validStoreId ? storeId : null, true);
+
+  // ---------- Aksi ----------
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [detailProduct, setDetailProduct] = useState(null);
+  const [variantProduct, setVariantProduct] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const deactivateMutation = useDeactivateProduct();
+  const reactivateMutation = useReactivateProduct();
+
+  const handleCreate = () => {
+    setFlash(null);
+    setEditingProduct(null);
+    setShowFormModal(true);
   };
 
-  const totalStock = stockRows.reduce(
-    (total, row) => total + Number(row.stock ?? 0),
-    0
-  );
+  const handleEdit = (product) => {
+    setFlash(null);
+    setEditingProduct(product);
+    setShowFormModal(true);
+  };
 
-  const totalValue = stockRows.reduce(
-    (total, row) =>
-      total + Number(row.stock ?? 0) * Number(row.base_price ?? 0),
-    0
-  );
+  const handleCloseForm = () => {
+    setShowFormModal(false);
+    setEditingProduct(null);
+  };
 
-  const pageLoading = storesLoading || stocksLoading;
+  const handleSaved = (result) => {
+    setFlash(result);
+    setReloadKey((key) => key + 1);
+    if (!editingProduct) setPage(1);
+  };
+
+  const handleDeactivate = async (product) => {
+    const confirmed = window.confirm(
+      `Nonaktifkan produk "${product.name}"?\n\nProduk tidak akan tampil di POS. Riwayat transaksi dan stok tetap tersimpan, dan produk dapat diaktifkan kembali.`
+    );
+    if (!confirmed) return;
+
+    setFlash(null);
+    setBusyId(product.id);
+
+    try {
+      await deactivateMutation.mutateAsync(product.id);
+      setFlash({ type: 'success', message: `Produk "${product.name}" berhasil dinonaktifkan.` });
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setFlash({ type: 'error', message: getErrorMessage(error, 'Produk gagal dinonaktifkan.') });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReactivate = async (product) => {
+    setFlash(null);
+    setBusyId(product.id);
+
+    try {
+      await reactivateMutation.mutateAsync({ product });
+      setFlash({ type: 'success', message: `Produk "${product.name}" berhasil diaktifkan kembali.` });
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setFlash({ type: 'error', message: getErrorMessage(error, 'Produk gagal diaktifkan kembali.') });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const hasFilter =
+    Boolean(search) || status !== 'all' || category !== 'all' || Boolean(variantKey);
 
   return (
     <div className="min-h-screen bg-[#FFFDFC]">
@@ -131,10 +238,7 @@ const StoreDetailPage = () => {
           <OwnerHeader />
 
           <main className="flex-1 p-6 lg:p-8">
-            <Button
-              variant="outline"
-              onClick={() => navigate('/toko-saya')}
-            >
+            <Button variant="outline" onClick={() => navigate('/toko-saya')}>
               ← Kembali ke Toko Saya
             </Button>
 
@@ -148,6 +252,7 @@ const StoreDetailPage = () => {
                   <h1 className="text-2xl font-bold text-slate-900">
                     {selectedStore?.name ?? 'Detail Toko'}
                   </h1>
+
                   <p className="mt-1 text-sm text-slate-500">
                     {selectedStore?.location || `ID Toko: ${storeId}`}
                   </p>
@@ -155,17 +260,11 @@ const StoreDetailPage = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="primary"
-                  onClick={() => setShowAddModal(true)}
-                >
-                  + Tambah Produk ke Toko
+                <Button variant="primary" onClick={handleCreate} disabled={!selectedStore}>
+                  + Tambah Produk
                 </Button>
 
-                <Button
-                  variant="outline"
-                  onClick={() => navigate('/inventory')}
-                >
+                <Button variant="outline" onClick={() => navigate('/inventory')}>
                   Kelola Inventaris →
                 </Button>
               </div>
@@ -173,7 +272,8 @@ const StoreDetailPage = () => {
 
             {storesError && (
               <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                {storesErrorDetail?.message || 'Gagal memuat informasi toko.'}
+                {getErrorMessage(storesErrorDetail, 'Gagal memuat informasi toko.')}
+
                 <button
                   type="button"
                   onClick={() => refetchStores()}
@@ -190,144 +290,192 @@ const StoreDetailPage = () => {
               </div>
             )}
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              <SummaryCard
-                icon="📦"
-                label="Jenis Produk di Toko"
-                value={stockRows.length}
-              />
-              <SummaryCard
-                icon="🧮"
-                label="Total Unit Stok"
-                value={totalStock.toLocaleString('id-ID')}
-              />
-              <SummaryCard
-                icon="💰"
-                label="Nilai Stok Berdasarkan Harga"
-                value={formatRupiah(totalValue)}
-              />
-            </div>
+            {selectedStore && (
+              <>
+                <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  <SummaryCard
+                    icon="📦"
+                    label="Jumlah Produk di Toko"
+                    value={productsLoading ? '...' : meta.total}
+                  />
 
-            <section className="mt-6 overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-sm">
-              <div className="border-b border-orange-100 p-5 sm:p-6">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Produk dan Stok Toko
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Daftar hanya mencakup varian yang memiliki catatan stok di toko ini.
-                </p>
-              </div>
+                  <SummaryCard
+                    icon="🧮"
+                    label="Total Unit Stok"
+                    value={totalStock.toLocaleString('id-ID')}
+                  />
 
-              {stocksError && (
-                <div className="m-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                  {stocksError}
-                  <button
-                    type="button"
-                    onClick={retryStocks}
-                    className="ml-2 font-semibold underline"
-                  >
-                    Coba lagi
-                  </button>
+                  <SummaryCard
+                    icon="💰"
+                    label="Nilai Stok Berdasarkan Harga"
+                    value={formatRupiah(totalValue)}
+                  />
                 </div>
-              )}
 
-              {pageLoading && (
-                <p className="p-8 text-center text-sm text-slate-500">
-                  Memuat data toko dan stok...
-                </p>
-              )}
-
-              {!pageLoading && !stocksError && stockRows.length === 0 && (
-                <div className="p-10 text-center">
-                  <div className="text-4xl">📦</div>
-                  <h3 className="mt-3 font-semibold text-slate-800">
-                    Belum ada produk di toko ini
-                  </h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Tambahkan produk dari katalog Anda ke toko ini, atau kelola stok melalui inventaris.
+                {stocksError && (
+                  <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+                    {stocksError}
                   </p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    <Button
-                      variant="primary"
-                      onClick={() => setShowAddModal(true)}
-                    >
-                      + Tambah Produk ke Toko
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => navigate('/inventory')}
-                    >
-                      Buka Inventaris
-                    </Button>
+                )}
+
+                <WarehouseManagement storeId={storeId} />
+
+                <section className="mt-6">
+                  <div className="mb-4">
+                    <h2 className="text-lg font-bold text-slate-900">Produk Toko</h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Kelola produk milik {selectedStore.name}. Produk toko lain tidak ditampilkan di sini.
+                    </p>
                   </div>
-                </div>
-              )}
 
-              {!pageLoading && !stocksError && stockRows.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-left text-sm">
-                    <thead>
-                      <tr className="bg-orange-50/60 text-xs uppercase tracking-wide text-slate-500">
-                        <th className="px-5 py-4 font-semibold">No.</th>
-                        <th className="px-5 py-4 font-semibold">Produk</th>
-                        <th className="px-5 py-4 font-semibold">SKU</th>
-                        <th className="px-5 py-4 font-semibold">Stok</th>
-                        <th className="px-5 py-4 font-semibold">Harga Jual</th>
-                      </tr>
-                    </thead>
+                  {flash && (
+                    <div
+                      role={flash.type === 'error' ? 'alert' : 'status'}
+                      className={`mb-4 rounded-xl border px-4 py-3 text-sm ${FLASH_STYLES[flash.type] ?? FLASH_STYLES.success}`}
+                    >
+                      {flash.message}
+                    </div>
+                  )}
 
-                    <tbody className="divide-y divide-slate-100">
-                      {stockRows.map((row, index) => (
-                        <tr
-                          key={`${row.store_id}-${row.variant_id}`}
-                          className="transition hover:bg-orange-50/40"
-                        >
-                          <td className="px-5 py-4 text-slate-400">
-                            {index + 1}
-                          </td>
-                          <td className="px-5 py-4">
-                            <p className="font-semibold text-slate-800">
-                              {row.product_name || 'Produk tanpa nama'}
-                            </p>
-                            {row.variant_name && (
-                              <p className="mt-1 text-xs text-slate-500">
-                                {row.variant_name}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-5 py-4 text-slate-500">
-                            {row.sku || '-'}
-                          </td>
-                          <td className="px-5 py-4">
-                            <span
-                              className={`font-bold ${
-                                Number(row.stock ?? 0) <= 10
-                                  ? 'text-red-600'
-                                  : 'text-slate-800'
-                              }`}
-                            >
-                              {Number(row.stock ?? 0).toLocaleString('id-ID')}
-                            </span>
-                          </td>
-                          <td className="px-5 py-4 font-semibold text-slate-700">
-                            {formatRupiah(row.base_price)}
-                          </td>
-                        </tr>
+                  <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+                    <div className="relative flex-1">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+                        🔍
+                      </span>
+
+                      <input
+                        type="text"
+                        value={searchInput}
+                        onChange={(e) => setSearchInput(e.target.value)}
+                        placeholder="Cari produk, varian, SKU, atau barcode..."
+                        className="w-full rounded-xl border border-orange-100 bg-white py-2.5 pl-11 pr-4 text-sm outline-none transition focus:border-orange-300 focus:ring-2 focus:ring-orange-100"
+                      />
+                    </div>
+
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        setCategory(e.target.value);
+                        setPage(1);
+                      }}
+                      className={FILTER_CLASS}
+                    >
+                      <option value="all">Semua Kategori</option>
+                      {(categories.data ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </main>
+                    </select>
 
-          <AddProductToStoreModal
-            isOpen={showAddModal}
-            onClose={() => setShowAddModal(false)}
-            storeId={storeId}
-            existingVariantIds={stockRows.map((row) => row.variant_id)}
-            onSuccess={() => setReloadKey((key) => key + 1)}
-          />
+                    <VariantFilterSelect
+ value={variantKey}
+ onChange={(value) => {
+ setVariantKey(value);
+ setPage(1);
+ }}
+ options={variantOptions}
+ className={FILTER_CLASS}
+ />
+
+                    <select
+                      value={status}
+                      onChange={(e) => {
+                        setStatus(e.target.value);
+                        setPage(1);
+                      }}
+                      className={FILTER_CLASS}
+                    >
+                      <option value="all">Semua Status</option>
+                      <option value="active">Aktif</option>
+                      <option value="inactive">Nonaktif</option>
+                    </select>
+                  </div>
+
+                  {productsLoading && (
+                    <p className="py-10 text-center text-sm text-slate-400">
+                      Memuat produk...
+                    </p>
+                  )}
+
+                  {productsError && (
+                    <ErrorState
+                      title="Gagal memuat produk"
+                      message={getErrorMessage(productsErrorDetail, 'Terjadi kesalahan saat memuat produk.')}
+                      onRetry={refetchProducts}
+                    />
+                  )}
+
+                  {!productsLoading && !productsError && products.length === 0 && (
+                    <div className="rounded-2xl border border-orange-100 bg-white p-10 text-center shadow-sm">
+                      <div className="text-4xl">📦</div>
+
+                      <h3 className="mt-3 font-semibold text-slate-800">
+                        {hasFilter ? 'Tidak ada produk yang cocok' : 'Belum ada produk di toko ini'}
+                      </h3>
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        {hasFilter
+                          ? 'Ubah kata kunci atau filter pencarian Anda.'
+                          : 'Mulai dengan menambahkan produk pertama untuk toko ini.'}
+                      </p>
+
+                      {!hasFilter && (
+                        <div className="mt-4">
+                          <Button variant="primary" onClick={handleCreate}>
+                            + Tambah Produk
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!productsLoading && !productsError && products.length > 0 && (
+                    <ProductTable
+                      mode="store"
+                      products={products}
+                      variantsByProduct={variantsByProduct}
+                      highlightKey={variantKey}
+                      total={meta.total}
+                      page={meta.page}
+                      totalPages={meta.totalPages}
+                      onPageChange={setPage}
+                      onView={setDetailProduct}
+                      onEdit={handleEdit}
+                      onManageVariants={setVariantProduct}
+                      onDeactivate={handleDeactivate}
+                      onReactivate={handleReactivate}
+                      busyId={busyId}
+                    />
+                  )}
+                </section>
+
+                <CreateProductModal
+                  isOpen={showFormModal}
+                  onClose={handleCloseForm}
+                  storeId={storeId}
+                  storeName={selectedStore.name}
+                  product={editingProduct}
+                  onSaved={handleSaved}
+                  onManageVariants={setVariantProduct}
+                />
+
+                <VariantManagerModal
+                  isOpen={Boolean(variantProduct)}
+                  onClose={() => setVariantProduct(null)}
+                  product={variantProduct}
+                  storeId={storeId}
+                  storeName={selectedStore.name}
+                />
+
+                <ProductDetailModal
+                  isOpen={Boolean(detailProduct)}
+                  onClose={() => setDetailProduct(null)}
+                  product={detailProduct}
+                />
+              </>
+            )}
+          </main>
         </div>
       </div>
     </div>
@@ -341,6 +489,7 @@ const SummaryCard = ({ icon, label, value }) => (
         <p className="text-sm text-slate-500">{label}</p>
         <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>
       </div>
+
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-50 text-2xl">
         {icon}
       </div>
