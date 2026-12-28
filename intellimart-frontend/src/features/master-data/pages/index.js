@@ -1,0 +1,1 @@
+export { default as SupplierPage } from './SupplierPage';

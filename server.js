@@ -23,6 +23,8 @@ app.use('/api/products', productRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/po', poRoutes);
 app.use('/api/suppliers', supplierRoutes); // <-- 2. MOUNTING ROUTE SUPPLIER DI SINI
+app.use('/api/forecast', require('./routes/forecast'));
+app.use('/api', require('./routes/masterData'));
 
 const PORT = process.env.PORT || 5000;
 

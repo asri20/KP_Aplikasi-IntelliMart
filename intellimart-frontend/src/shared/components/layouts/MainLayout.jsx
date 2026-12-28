@@ -14,6 +14,12 @@ export default function MainLayout() {
           <Link to="/purchase-order" className="block px-3 py-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-700">
             Purchase Order
           </Link>
+          <Link to="/forecast" className="block px-3 py-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-700">
+            Prediksi Pembelian
+          </Link>
+          <Link to="/supplier" className="block px-3 py-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-700">
+            Supplier
+          </Link>
         </nav>
       </aside>
 
@@ -22,7 +28,7 @@ export default function MainLayout() {
         {/* Header Atas */}
         <header className="p-4 bg-white dark:bg-zinc-800 border-b border-zinc-200 dark:border-zinc-700 flex justify-between items-center">
           <span className="font-semibold">Sistem Kasir & POS</span>
-          <button 
+          <button
             onClick={() => { localStorage.clear(); window.location.href = '/login'; }}
             className="text-xs bg-red-500 text-white px-3 py-1.5 rounded hover:bg-red-600"
           >

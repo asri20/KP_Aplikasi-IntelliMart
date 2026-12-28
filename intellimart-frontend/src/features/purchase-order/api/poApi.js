@@ -49,3 +49,21 @@ export const getProductVariants = async (storeId = 1) => {
   const response = await api.get(`/products/variants?store_id=${storeId}`);
   return parseArrayResponse(response.data);
 };
+
+// 7. Tambah Supplier Baru (POST /suppliers)
+export const createSupplier = async (supplierData) => {
+  const response = await api.post('/suppliers', supplierData);
+  return response.data;
+};
+
+// 8. Fetch Master Produk Induk (GET /products/master?store_id=x)
+export const getMasterProducts = async (storeId = 1) => {
+  const response = await api.get(`/products/master?store_id=${storeId}`);
+  return parseArrayResponse(response.data);
+};
+
+// 9. Tambah Varian Produk Baru (POST /products/variants)
+export const createVariant = async (variantData) => {
+  const response = await api.post('/products/variants', variantData);
+  return response.data;
+};

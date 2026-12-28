@@ -59,6 +59,244 @@ router.get('/', async (req, res) => {
 });
 
 /**
+ * GET /api/products/master
+ * Daftar produk induk (tm_product) untuk dropdown saat menambah varian baru
+ */
+router.get('/master', async (req, res) => {
+  const { store_id } = req.query;
+
+  if (!store_id) {
+    return res.status(400).json({
+      success: false,
+      message: 'Parameter store_id wajib diisi.'
+    });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      `
+      SELECT id, product_name
+      FROM tm_product
+      WHERE is_active = 1
+        AND (store_id = ? OR store_id IS NULL)
+      ORDER BY product_name ASC
+      `,
+      [store_id]
+    );
+
+    res.json(rows);
+  } catch (err) {
+    console.error('Error getMasterProducts:', err);
+
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+/**
+ * GET /api/products/variants
+ * Mengambil daftar varian produk untuk Purchase Order
+ */
+router.get('/variants', async (req, res) => {
+  const { store_id } = req.query;
+
+  if (!store_id) {
+    return res.status(400).json({
+      success: false,
+      message: 'Parameter store_id wajib diisi.'
+    });
+  }
+
+  try {
+    const queryText = `
+      SELECT
+        v.id AS id,
+        v.id AS variant_id,
+        p.id AS product_id,
+        p.product_name,
+        v.variant_name,
+        v.sku,
+        v.cost_price
+      FROM ms_product_variant v
+      JOIN tm_product p
+        ON v.product_id = p.id
+      JOIN tr_product_stock ps
+        ON ps.variant_id = v.id
+       AND ps.store_id = ?
+      WHERE v.is_active = 1
+        AND p.is_active = 1
+      ORDER BY p.product_name ASC, v.variant_name ASC
+    `;
+
+    const [rows] = await pool.query(queryText, [store_id]);
+
+    res.json(rows);
+  } catch (err) {
+    console.error('Error getProductVariants:', err);
+
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+/**
+ * POST /api/products/variants
+ * Tambah varian produk baru.
+ * - Jika product_id dikirim  -> varian ditambahkan ke produk yang sudah ada.
+ * - Jika product_name dikirim -> produk baru dibuat sekaligus varian pertamanya.
+ * Sekaligus membuat baris stok awal (0) di tr_product_stock untuk toko tsb,
+ * agar varian muncul di GET /variants (yang melakukan JOIN ke tr_product_stock).
+ *
+ * Body: {
+ *   store_id, product_id?, product_name?, variant_name, sku,
+ *   barcode?, cost_price, selling_price, min_stock?
+ * }
+ */
+router.post('/variants', async (req, res) => {
+  const {
+    store_id,
+    product_id,
+    product_name,
+    variant_name,
+    sku,
+    barcode,
+    cost_price,
+    selling_price,
+    min_stock
+  } = req.body || {};
+
+  const storeId = Number(store_id);
+  const variantName = String(variant_name || '').trim();
+  const skuValue = String(sku || '').trim();
+  const barcodeValue = String(barcode || '').trim() || null;
+  const costPrice = Number(cost_price);
+  const sellingPrice = Number(selling_price);
+  const minStock = Number(min_stock || 0);
+  const newProductName = String(product_name || '').trim();
+
+  // ---------- Validasi ----------
+  if (!storeId) {
+    return res.status(400).json({ message: 'store_id wajib diisi.' });
+  }
+
+  if (!product_id && !newProductName) {
+    return res.status(400).json({
+      message: 'Pilih produk yang sudah ada atau isi nama produk baru.'
+    });
+  }
+
+  if (!variantName) {
+    return res.status(400).json({ message: 'Nama varian wajib diisi.' });
+  }
+
+  if (!skuValue) {
+    return res.status(400).json({ message: 'SKU wajib diisi.' });
+  }
+
+  if (!Number.isFinite(costPrice) || costPrice < 0) {
+    return res.status(400).json({ message: 'Harga modal tidak valid.' });
+  }
+
+  if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+    return res.status(400).json({ message: 'Harga jual tidak valid.' });
+  }
+
+  if (!Number.isFinite(minStock) || minStock < 0) {
+    return res.status(400).json({ message: 'Stok minimum tidak valid.' });
+  }
+
+  const conn = await pool.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    let productId = product_id ? Number(product_id) : null;
+    let productName = newProductName;
+
+    if (productId) {
+      // Produk yang sudah ada
+      const [prodRows] = await conn.query(
+        `SELECT id, product_name FROM tm_product WHERE id = ? AND is_active = 1`,
+        [productId]
+      );
+
+      if (prodRows.length === 0) {
+        await conn.rollback();
+        return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+      }
+
+      productName = prodRows[0].product_name;
+    } else {
+      // Produk baru
+      const [prodResult] = await conn.query(
+        `INSERT INTO tm_product (product_name, store_id, is_active)
+         VALUES (?, ?, 1)`,
+        [newProductName, storeId]
+      );
+
+      productId = prodResult.insertId;
+    }
+
+    // Varian baru
+    const [variantResult] = await conn.query(
+      `INSERT INTO ms_product_variant
+         (product_id, store_id, variant_name, sku, barcode, cost_price, selling_price, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        productId,
+        storeId,
+        variantName,
+        skuValue,
+        barcodeValue,
+        costPrice,
+        sellingPrice
+      ]
+    );
+
+    const variantId = variantResult.insertId;
+
+    // Stok awal 0 agar varian muncul di daftar PO
+    await conn.query(
+      `INSERT INTO tr_product_stock
+         (variant_id, store_id, stock, min_stock, base_price)
+       VALUES (?, ?, 0, ?, ?)`,
+      [variantId, storeId, minStock, sellingPrice]
+    );
+
+    await conn.commit();
+
+    res.status(201).json({
+      id: variantId,
+      variant_id: variantId,
+      product_id: productId,
+      product_name: productName,
+      variant_name: variantName,
+      sku: skuValue,
+      cost_price: costPrice
+    });
+  } catch (err) {
+    await conn.rollback();
+
+    console.error('Error createVariant:', err);
+
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        message:
+          'Data duplikat: SKU/barcode sudah dipakai di toko ini, atau nama varian sudah ada pada produk tersebut.'
+      });
+    }
+
+    res.status(500).json({ message: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+/**
  * 2. POST /api/products/calculate-price
  * Hitung harga akhir secara dinamis (Base Price / Tier Price + Diskon Toko)
  * Body JSON: { "price_code_id": 1, "quantity": 10, "base_price": 5000, "discount_store": 5 }

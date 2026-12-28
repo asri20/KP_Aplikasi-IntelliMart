@@ -3,6 +3,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage } from '@features/auth/pages';
 import LandingPage from '@features/landing/pages/LandingPage';
 import { PurchaseOrderPage } from '@features/purchase-order/pages';
+import { ForecastPage } from '@features/forecast/pages';
+import { SupplierPage } from '@features/master-data/pages';
 import MainLayout from '@shared/components/layouts/MainLayout.jsx';
 
 import { ProtectedRoute, PublicRoute } from '@core/auth';
@@ -77,6 +79,8 @@ function AppRouter() {
         >
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/purchase-order" element={<PurchaseOrderPage />} />
+          <Route path="/forecast" element={<ForecastPage />} />
+          <Route path="/supplier" element={<SupplierPage />} />
         </Route>
 
         {/* 404 */}
